@@ -222,7 +222,7 @@ function vLogin(msg) {
   renderFn = null;
   const standalone = window.matchMedia && matchMedia('(display-mode: standalone)').matches;
   if (!VER_LOGIN && !msg && !standalone) return vPortada();
-  APP.innerHTML = `<div class="login">${standalone ? '' : '<button class="ghost sm" id="lBack" style="margin-bottom:14px">← Volver</button>'}<svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="1.6"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="1.6"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>
+  APP.innerHTML = `<div class="login">${standalone ? '' : '<button class="ghost sm" id="lBack" style="display:flex;width:max-content;margin-bottom:22px">← Volver</button>'}<svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="1.6"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="1.6"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>
   <h1 style="margin-top:14px">AU21 Performance</h1><p class="muted">Entra con el correo y la clave que te dio tu entrenador.</p>
   <form id="fLogin"><label class="f"><span>Correo</span><input class="t" id="lEmail" type="email" autocomplete="username" required></label>
   <label class="f"><span>Clave</span><input class="t" id="lPass" type="password" autocomplete="current-password" required></label>
