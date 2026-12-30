@@ -178,7 +178,7 @@ function shell(body) {
   return `<header class="top"><span class="brand"><svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="2"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="2"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>AU21 Performance</span>
   <a class="ibtn" href="#perfil" aria-label="Mi cuenta"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#eaf3ec" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></a></header>
   <main id="main">${body}</main>
-  <nav class="bot" aria-label="Secciones">${nav.map(([k, n, ic]) => `<a href="#${k}" ${act === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${ICON[ic || k]}</svg>${n}</a>`).join('')}</nav>`;
+  <nav class="bot" aria-label="Secciones">${nav.map(([k, n, ic]) => `<a href="#${k}" ${act === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24">${ICON[ic || k]}</svg>${n}</a>`).join('')}<a href="#perfil" class="desk" ${cur === 'perfil' ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>Mi cuenta</a></nav>`;
 }
 function go(h) { if (location.hash === '#' + h) route(); else location.hash = h; }
 window.addEventListener('hashchange', route);
@@ -605,10 +605,10 @@ async function eVest() {
   const hoyN = res.filter(r => r.ult && r.ult.fecha === hoy()).length, alN = res.reduce((s, r) => s + r.al.length, 0);
   draw(`<div class="hi"><h2>Vestuario</h2><a class="ghost sm" href="#nuevo">+ Jugador</a></div>
   <div class="kpis"><div class="kpi"><small>Jugadores</small><b>${res.length}</b></div><div class="kpi"><small>Controles hoy</small><b>${hoyN} de ${res.length}</b></div><div class="kpi"><small>Videos por revisar</small><b style="color:var(--cone)">${vids}</b></div><div class="kpi"><small>Alertas</small><b style="color:${alN ? 'var(--bad)' : 'var(--ok)'}">${alN}</b></div></div>
-  ${res.length ? res.map(r => `<a class="pl" href="#jug/${r.p.id}"><span class="av" style="border-color:${col(r.nuc)}">${esc((r.p.nombre || '?')[0])}</span><span><b>${esc(r.p.nombre)}</b><small>${esc(r.p.codigo || '')}${r.p.posicion ? ' · ' + esc(r.p.posicion) : ''}${r.p.ficha_completa ? '' : ' · ficha pendiente'}</small></span>
+  <div class="ent-grid">${res.length ? res.map(r => `<a class="pl" href="#jug/${r.p.id}"><span class="av" style="border-color:${col(r.nuc)}">${esc((r.p.nombre || '?')[0])}</span><span><b>${esc(r.p.nombre)}</b><small>${esc(r.p.codigo || '')}${r.p.posicion ? ' · ' + esc(r.p.posicion) : ''}${r.p.ficha_completa ? '' : ' · ficha pendiente'}</small></span>
     <span class="hide"><small>Núcleo ${r.nuc ?? '–'} · carga ${r.acwr != null ? num(r.acwr, 2) : '–'}</small><span class="meter"><i style="width:${r.nuc || 0}%;background:${col(r.nuc)}"></i></span></span>
     <span class="pill" style="background:${r.al.length ? '#ff5a5f22' : '#4fd18b22'};color:${r.al.length ? 'var(--bad)' : 'var(--ok)'}">${r.al.length ? 'Revisar' : 'Bien'}</span></a>`).join('')
-  : '<div class="empty">Aún no tienes jugadores. Toca + Jugador para dar de alta al primero.</div>'}
+  : '<div class="empty">Aún no tienes jugadores. Toca + Jugador para dar de alta al primero.</div>'}</div>
   ${alN ? `<div class="card"><h3>Lo que pide tu atención</h3>${res.flatMap(r => r.al.map(([c, t]) => `<div class="alert"><span class="dot" style="background:var(--${c})"></span><span><b>${esc(r.p.nombre)}</b><br>${esc(t)}</span></div>`)).join('')}</div>` : ''}`);
 }
 
