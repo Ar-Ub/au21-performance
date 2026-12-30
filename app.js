@@ -765,22 +765,33 @@ function drawBars(svg, labels, vals) {
 }
 async function eJug(id) {
   renderFn = () => eJug(id);
-  const [{ data: p }, { data: cs }, { data: ts }, { data: vs }] = await Promise.all([
+  const [{ data: p }, { data: cs }, { data: ts }, { data: vs }, { data: np }] = await Promise.all([
     sb.from('au21_perfiles').select('*').eq('id', id).single(),
     sb.from('au21_controles').select('*').eq('jugador', id).gte('fecha', addD(lunes(hoy()), -49)).order('fecha', { ascending: false }),
     sb.from('au21_tests').select('*').eq('jugador', id),
-    sb.from('au21_videos').select('*').eq('jugador', id).order('created_at', { ascending: false }).limit(10)
+    sb.from('au21_videos').select('*').eq('jugador', id).order('created_at', { ascending: false }).limit(10),
+    sb.from('au21_notas').select('*').eq('jugador', id).order('created_at', { ascending: false })
   ]);
   const f = p.ficha || {}, by = progresoTests(ts), { sem, loads } = chartSemanas(cs || []);
   const edad = p.fecha_nac ? Math.floor((Date.now() - parseD(p.fecha_nac)) / 31557600000) : null;
   draw(`<div class="hi"><div><h2>${esc(p.nombre)}</h2><span class="muted">${esc(p.codigo || '')}${p.posicion ? ' · ' + esc(p.posicion) : ''}${edad ? ' · ' + edad + ' años' : ''}</span></div><a class="ghost sm" href="#vest">Volver</a></div>
   <div class="wrapb" style="margin-top:0"><a class="ghost sm" href="#chatj/${id}">Chat</a><a class="ghost sm" href="#plansem/${id}">Plan</a><a class="ghost sm" href="#tarjeta/${id}">Tarjeta</a><button class="ghost sm" id="nClave">Nueva clave</button></div>
+  <div class="card"><h3>Notas privadas</h3><p>Solo tú las ves. El jugador no tiene acceso a ellas.</p>
+  <form class="addn" id="fNP"><input class="t" id="npIn" placeholder="Ej. le cuesta el excéntrico, revisar en 2 semanas" aria-label="Nueva nota privada" maxlength="4000"><button class="ghost">Guardar</button></form>
+  <div class="notes">${(np || []).map(n => `<div class="note" style="display:flex;gap:8px;justify-content:space-between"><span><b>${new Date(n.created_at).toLocaleDateString('es', { day: 'numeric', month: 'short' })}</b>${esc(n.texto)}</span><button class="ghost sm danger" data-bn="${n.id}" aria-label="Borrar nota">×</button></div>`).join('') || '<p class="muted">Sin notas todavía.</p>'}</div></div>
   <div class="card"><h3>Carga por semana</h3><p>Suma de RPE por minutos. La barra naranja es esta semana.</p><svg class="chart" id="bars"></svg></div>
   <div class="card"><h3>Últimos controles</h3><div class="tbl"><table><thead><tr><th>Fecha</th><th>Actividad</th><th>Carga</th><th>Núcleo</th><th>Sueño</th><th>Molestia</th></tr></thead><tbody>${(cs || []).slice(0, 10).map(c => `<tr><td>${fCorta(c.fecha)}</td><td>${esc(c.actividad)}</td><td>${c.carga}</td><td style="color:${col(nucleo(c))}">${nucleo(c)}</td><td>${num(c.horas_sueno)} h</td><td>${c.molestia ? esc((c.zona || 'Sí') + (c.intensidad_molestia != null ? ' ' + c.intensidad_molestia + '/10' : '')) : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Sin controles todavía</td></tr>'}</tbody></table></div></div>
   <div class="card"><h3>Tests</h3>${(ts || []).length ? `<div class="radar">${radar(by)}</div><div class="rows">${filasTests(by)}</div>` : '<p>Sin tests todavía.</p>'}</div>
   <div class="card"><h3>Videos</h3><div class="rows">${(vs || []).map(v => `<a class="rowc" href="#revisar/${v.id}"><span><b>${esc(v.tipo === 'test' ? TESTS[v.test]?.n || 'Test' : 'Técnica: ' + (v.ejercicio || ''))}</b><small>${hora(v.created_at)}</small></span><span class="pill" style="color:${v.revisado ? 'var(--ok)' : 'var(--mid)'}">${v.revisado ? 'Revisado' : 'Por revisar'}</span></a>`).join('') || '<p>Sin videos todavía.</p>'}</div></div>
   <div class="card"><h3>Ficha</h3><p>${[['Teléfono', p.telefono], ['Ciudad', p.ciudad], ['Club', p.club], ['Peso', p.peso_kg && p.peso_kg + ' kg'], ['Altura', p.altura_cm && p.altura_cm + ' cm'], ['Pierna', p.pie], ['Nivel', f.nivel], ['Recursos', f.recursos], ['Lesiones', f.lesiones], ['Molestias', f.molestias], ['Objetivos', f.objetivos], ['Representante', f.representante], ['Uso promocional', { no: 'No autoriza', nombre: 'Sí, con nombre', anonimo: 'Sí, sin nombre' }[p.consent_promo]]].filter(x => x[1]).map(([k, v]) => `<b style="color:var(--chalk)">${k}:</b> ${esc(v)}`).join('<br>') || 'Ficha pendiente.'}</p></div>`);
   const svg = $('#bars'); const dr = () => drawBars(svg, sem.map(s => parseD(s).getDate() + '/' + (parseD(s).getMonth() + 1)), loads); dr(); new ResizeObserver(dr).observe(svg);
+  $('#fNP').onsubmit = async e => {
+    e.preventDefault(); const t = $('#npIn').value.trim(); if (!t) return;
+    const { error } = await sb.from('au21_notas').insert({ jugador: id, texto: t });
+    if (error) return toast('No se pudo guardar la nota', false);
+    eJug(id);
+  };
+  $('#main').onclick = async e => { const b = e.target.closest('[data-bn]'); if (!b) return; await sb.from('au21_notas').delete().eq('id', +b.dataset.bn); eJug(id); };
   $('#nClave').onclick = async () => {
     const { data, error } = await sb.functions.invoke('au21-jugadores', { body: { accion: 'clave', jugador: id } });
     if (error || data?.error) return toast(data?.error || 'No se pudo cambiar la clave', false);
