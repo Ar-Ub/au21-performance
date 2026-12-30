@@ -1,5 +1,5 @@
 // AU21 Performance: guarda la app para que abra rápido y sin señal. Nunca guarda datos ni videos.
-const V = 'au21-v4';
+const V = 'au21-v5';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

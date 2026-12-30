@@ -199,14 +199,36 @@ async function route() {
 function draw(body) { APP.innerHTML = shell(body); }
 
 /* ---------- inicio de sesión ---------- */
+let VER_LOGIN = false;
+function vPortada() {
+  renderFn = null;
+  APP.innerHTML = `<section class="portada">
+  <svg class="pp" viewBox="0 0 400 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#eaf3ec" stroke-width="1.2"><rect x="20" y="20" width="360" height="600" rx="4"/><line x1="20" y1="320" x2="380" y2="320"/><circle cx="200" cy="320" r="62"/><rect x="110" y="20" width="180" height="90"/><rect x="155" y="20" width="90" height="34"/><rect x="110" y="530" width="180" height="90"/><rect x="155" y="586" width="90" height="34"/><path d="M160 110a46 46 0 0 0 80 0M160 530a46 46 0 0 1 80 0"/></g></svg>
+  <div class="pin">
+    <div class="pring" aria-hidden="true"><svg viewBox="0 0 220 220"><circle cx="110" cy="110" r="88" fill="none" stroke="#143426" stroke-width="14"/><circle class="parc" cx="110" cy="110" r="88" fill="none" stroke="#ff6a1f" stroke-width="14" stroke-linecap="round" stroke-dasharray="400 553" transform="rotate(-90 110 110)"/><line x1="10" y1="110" x2="210" y2="110" stroke="#24493a"/><circle cx="110" cy="110" r="5" fill="#eaf3ec"/></svg></div>
+    <h1>AU21 Performance</h1>
+    <p class="plead">Evaluación y entrenamiento a distancia para futbolistas. Tu entrenador sigue tu cuerpo, tu carga y tus tests día a día, estés donde estés.</p>
+    <div class="pcols">
+      <div><b>Evalúate</b><span>Graba tus tests con la guía en la cámara: salto, sprint, cambio de dirección y resistencia.</span></div>
+      <div><b>Entrena con tu plan</b><span>Cada día sabes qué toca, según tus datos y el día de partido.</span></div>
+      <div><b>Mira tu progreso</b><span>Tu Núcleo diario, tus marcas y el chat con tu entrenador en un solo lugar.</span></div>
+    </div>
+    <button class="cta" id="pEntrar">Entrar<span>→</span></button>
+    <p class="muted" style="text-align:center">¿Quieres sumarte al programa? Pídele tu cuenta a tu entrenador.</p>
+  </div></section>`;
+  $('#pEntrar').onclick = () => { VER_LOGIN = true; vLogin(); };
+}
 function vLogin(msg) {
   renderFn = null;
-  APP.innerHTML = `<div class="login"><svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="1.6"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="1.6"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>
+  const standalone = window.matchMedia && matchMedia('(display-mode: standalone)').matches;
+  if (!VER_LOGIN && !msg && !standalone) return vPortada();
+  APP.innerHTML = `<div class="login">${standalone ? '' : '<button class="ghost sm" id="lBack" style="margin-bottom:14px">← Volver</button>'}<svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="1.6"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="1.6"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>
   <h1 style="margin-top:14px">AU21 Performance</h1><p class="muted">Entra con el correo y la clave que te dio tu entrenador.</p>
   <form id="fLogin"><label class="f"><span>Correo</span><input class="t" id="lEmail" type="email" autocomplete="username" required></label>
   <label class="f"><span>Clave</span><input class="t" id="lPass" type="password" autocomplete="current-password" required></label>
   <button class="cta" id="lBtn">Entrar<span>→</span></button><p class="err" id="lErr">${esc(msg || '')}</p></form>
   <p class="muted">¿Olvidaste tu clave? Pídele una nueva a tu entrenador.</p></div>`;
+  const lb = $('#lBack'); if (lb) lb.onclick = () => { VER_LOGIN = false; vPortada(); };
   $('#fLogin').onsubmit = async e => {
     e.preventDefault(); const b = $('#lBtn'); b.disabled = true; $('#lErr').textContent = '';
     const { error } = await sb.auth.signInWithPassword({ email: $('#lEmail').value.trim(), password: $('#lPass').value });
@@ -220,7 +242,7 @@ async function cargarPerfil() {
   return data;
 }
 sb.auth.onAuthStateChange(async (ev, session) => {
-  if (!session) { S.user = null; S.perfil = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} return vLogin(); }
+  if (!session) { S.user = null; S.perfil = null; VER_LOGIN = false; try { history.replaceState(null, '', location.pathname); } catch (e) {} return vLogin(); }
   if (S.user && S.user.id === session.user.id && S.perfil) return;
   S.user = session.user;
   try {
