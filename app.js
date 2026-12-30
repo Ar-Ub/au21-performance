@@ -314,7 +314,7 @@ async function pPlan() {
   const del = (pl || []).filter(x => x.fecha === PSEL);
   draw(`<div class="hi"><h2>Mi plan</h2><span class="id">Semana del ${parseD(l).getDate()}</span></div>
   <div class="week">${week.map((d, i) => { const s = (pl || []).find(x => x.fecha === d); return `<button data-dia="${d}" aria-pressed="${d === PSEL}">${DIAS[i]}<b>${parseD(d).getDate()}</b><i style="background:${s ? kcol[s.tipo] : 'transparent'}"></i></button>`; }).join('')}</div>
-  ${del.length ? del.map(s => { const it = s.items || [], hc = s.hechos || []; return `<div class="card" style="margin-top:0"><h3>${esc(s.titulo)}</h3>${s.nota ? `<p>${esc(s.nota)}</p>` : ''}<div class="prog"><i style="width:${it.length ? hc.length / it.length * 100 : 0}%"></i></div></div>
+  ${del.length ? del.map(s => { const it = s.items || [], hc = s.hechos || []; return `<div class="card" style="margin-top:0"><h3>${esc(s.titulo)}</h3><p>${[s.md, s.rpe_obj != null ? 'RPE objetivo ' + s.rpe_obj + ' de 10' : ''].filter(Boolean).join(' · ')}</p>${s.nota ? `<p>${esc(s.nota)}</p>` : ''}<div class="prog"><i style="width:${it.length ? hc.length / it.length * 100 : 0}%"></i></div></div>
     ${it.map((e, i) => { const vp = vid[e.id] || vid['n:' + e.nombre]; return `<div class="ex"><button class="th" ${vp ? `data-vp="${esc(vp)}" aria-label="Ver demostración de ${esc(e.nombre)}"` : 'disabled aria-label="Sin video de demostración"'}>${play}</button><span><b>${esc(e.nombre)}</b><small>${esc(e.dosis || '')}</small><br><a class="tk" href="#grabar/tec:${encodeURIComponent(e.nombre)}" style="display:inline-block;text-decoration:none">Mandar video de técnica</a></span><button class="dn" data-ses="${s.id}" data-i="${i}" aria-pressed="${hc.includes(i)}" aria-label="Hecho: ${esc(e.nombre)}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${hc.includes(i) ? '#06140e' : '#6f8a7c'}" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></button></div>`; }).join('')}`; }).join('') + (PSEL === hoy() ? '<a class="cta" href="#control">Terminar y hacer el control<span>→</span></a>' : '')
   : `<div class="empty">No hay sesión asignada para este día.</div>`}`);
   $('#main').onclick = async e => {
@@ -572,15 +572,138 @@ function pPerfil() {
   $('#out').onclick = () => sb.auth.signOut();
 }
 
+
+/* ======================= MOTOR DE PLANIFICACIÓN =======================
+   Días MD según los partidos, semáforo diario por jugador y sesión sugerida
+   por día y color. El entrenador aprueba antes de que llegue al jugador. */
+const dias = (a, b) => Math.round((parseD(b) - parseD(a)) / 86400000);
+const bienestar = c => c.calidad_sueno + (6 - c.fatiga) + (6 - c.dolor) + (6 - c.estres);
+function ratioCarga(cs, ref) {
+  ref = ref || hoy();
+  const en = (a, b) => cs.filter(c => c.fecha >= a && c.fecha <= b);
+  const ag = en(addD(ref, -6), ref).reduce((s, c) => s + (c.carga || 0), 0);
+  const cr = en(addD(ref, -27), ref).reduce((s, c) => s + (c.carga || 0), 0) / 4;
+  return cr > 0 && cs.some(c => c.fecha <= addD(ref, -14)) ? ag / cr : null;
+}
+function semaforo(cs, ref) {
+  ref = ref || hoy();
+  let c = cs.find(x => x.fecha === ref) || null, deAyer = false;
+  if (!c) { c = cs.find(x => x.fecha === addD(ref, -1)) || null; deAyer = !!c; }
+  if (!c) return { c: 'gris', r: ['Sin control reciente'], mol: false };
+  const r = deAyer ? ['Según su control del día anterior'] : []; let lvl = 0;
+  const w = bienestar(c), base = cs.filter(x => x.fecha < c.fecha && x.fecha >= addD(c.fecha, -28)).map(bienestar);
+  if (base.length >= 5) {
+    const m = base.reduce((a, b) => a + b) / base.length, sd = Math.max(1, Math.sqrt(base.reduce((a, b) => a + (b - m) ** 2, 0) / base.length)), z = (w - m) / sd;
+    if (z < -2) { lvl = 2; r.push(`Bienestar ${w} de 20, muy por debajo de su media (${num(m)})`); }
+    else if (z < -1) { lvl = Math.max(lvl, 1); r.push(`Bienestar ${w} de 20, por debajo de su media (${num(m)})`); }
+  } else {
+    if (w <= 10) { lvl = 2; r.push(`Bienestar bajo: ${w} de 20`); } else if (w <= 14) { lvl = Math.max(lvl, 1); r.push(`Bienestar regular: ${w} de 20`); }
+  }
+  const mol = c.molestia && (c.intensidad_molestia == null || c.intensidad_molestia >= 4);
+  if (c.molestia && (c.intensidad_molestia ?? 5) >= 6) { lvl = 2; r.push(`Molestia${c.zona ? ' en ' + c.zona : ''} ${c.intensidad_molestia ?? ''}${c.intensidad_molestia != null ? ' de 10' : ''}`.trim()); }
+  else if (c.molestia) { lvl = Math.max(lvl, 1); r.push(`Molestia${c.zona ? ' en ' + c.zona : ''}${c.intensidad_molestia != null ? ' ' + c.intensidad_molestia + ' de 10' : ''}`); }
+  if (c.dolor >= 5) { lvl = 2; r.push('Dolor muscular 5 de 5'); } else if (c.dolor >= 4) { lvl = Math.max(lvl, 1); r.push('Dolor muscular 4 de 5'); }
+  if (Number(c.horas_sueno) < 6) { lvl = Math.max(lvl, 1); r.push(`Durmió ${num(c.horas_sueno)} h`); }
+  const a = ratioCarga(cs, c.fecha);
+  if (a != null && a > 1.5) { lvl = 2; r.push(`Carga aguda frente a crónica ${num(a, 2)}, muy alta`); }
+  else if (a != null && a > 1.3) { lvl = Math.max(lvl, 1); r.push(`Carga aguda frente a crónica ${num(a, 2)}, alta`); }
+  else if (a != null && a < 0.8) r.push(`Carga aguda frente a crónica ${num(a, 2)}: viene con poca carga, sube de a poco`);
+  return { c: ['verde', 'amarillo', 'rojo'][lvl], r, mol: !!(mol || c.dolor >= 4), w };
+}
+const SCOL = { verde: 'var(--ok)', amarillo: 'var(--mid)', rojo: 'var(--bad)', gris: 'var(--dim)' };
+function mdDe(d, M) {
+  if (M.includes(d)) return 'MD';
+  const prev = M.filter(m => m < d).at(-1), next = M.find(m => m > d);
+  const dp = prev ? dias(prev, d) : 99, dn = next ? dias(d, next) : 99;
+  if (prev && next && dias(prev, next) <= 4) return dp === 1 ? 'MD+1' : dn === 1 ? 'MD-1' : 'MD+2';
+  if (dp === 1) return 'MD+1';
+  if (dp === 2 && dn >= 3) return 'MD+2';
+  if (dn <= 5) return 'MD-' + dn;
+  return 'SP';
+}
+const it = (nombre, dosis, x) => ({ nombre, dosis, ...(x || {}) });
+const PL = {
+  'MD-5': { t: 'Fuerza general', tipo: 'fue', rpe: 6, it: [it('Movilidad de cadera y tobillo', '8 min'), it('Hip thrust', '3 × 10'), it('Sentadilla búlgara', '3 × 8 por pierna, RIR 2'), it('Peso muerto rumano', '3 × 8, RIR 2'), it('Copenhague', '2 × 8 por lado'), it('Plancha lateral', '3 × 30 s por lado')] },
+  'MD-4': { t: 'Fuerza y prevención + sprints repetidos', tipo: 'fue', rpe: 7, it: [it('Movilidad de cadera y tobillo', '8 min'), it('Skipping y aceleraciones', '4 × 15 m'), it('Sentadilla búlgara', '3 × 6 por pierna, RIR 2'), it('Peso muerto rumano', '3 × 8, RIR 2'), it('Nordic', '3 × 5, bajada lenta'), it('Copenhague', '2 × 8 por lado'), it('Sprints repetidos (RST)', '', { k: 'rst', int: 1 })] },
+  'MD-3': { t: 'Resistencia: pico de la semana', tipo: 'cam', rpe: 8, it: [it('Movilidad de cadera y tobillo', '8 min'), it('Skipping y aceleraciones', '4 × 15 m'), it('HIIT largo', '', { k: 'hl', int: 1 }), it('Intermitente 15-15', '', { k: 'ic', int: 1 }), it('Saltos de tobillo', '3 × 20'), it('Plancha lateral', '3 × 30 s por lado')] },
+  'MD-2': { t: 'Velocidad con poco volumen', tipo: 'vel', rpe: 5, it: [it('Movilidad de cadera y tobillo', '8 min'), it('Skipping y aceleraciones', '3 × 15 m'), it('Sprint 10 m', '', { k: 'spr', int: 1 }), it('Saltos al cajón', '3 × 4'), it('Plancha lateral', '2 × 30 s por lado')] },
+  'MD-1': { t: 'Activación', tipo: 'vel', rpe: 3, it: [it('Movilidad de cadera y tobillo', '8 min'), it('Skipping y aceleraciones', '3 × 15 m'), it('Sprint 10 m', '3 × 10 m, recuperación completa'), it('Saltos de tobillo', '2 × 15')] },
+  'MD+1j': { t: 'Recuperación MD+1', tipo: 'rec', rpe: 2, it: [it('Trote suave', '15 min'), it('Movilidad de cadera y tobillo', '10 min'), it('Plancha lateral', '2 × 30 s por lado')] },
+  'MD+1c': { t: 'Compensación', tipo: 'fue', rpe: 7, it: [it('Movilidad de cadera y tobillo', '8 min'), it('Sentadilla búlgara', '3 × 6 por pierna'), it('Nordic', '3 × 5'), it('Intermitente 15-15', '', { k: 'ic2', int: 1 })] },
+  'MD+2': { t: 'Descanso', tipo: 'des', rpe: 0, it: [] },
+  'REC': { t: 'Recuperación activa', tipo: 'rec', rpe: 2, it: [it('Trote suave', '15 min'), it('Movilidad de cadera y tobillo', '10 min')] },
+  'DES': { t: 'Descanso', tipo: 'des', rpe: 0, it: [] },
+  'ROJO': { t: 'Recuperación y movilidad', tipo: 'rec', rpe: 2, it: [it('Trote suave', '10 a 15 min, solo si no hay dolor'), it('Movilidad de cadera y tobillo', '10 min'), it('Plancha lateral', '2 × 20 s por lado')] }
+};
+const SEMANA_SIN_PARTIDO = ['MD-4', 'REC', 'MD-3', 'MD-2', 'MD-4', 'MD-3', 'DES'];
+function dosisPersonal(k, by) {
+  const vift = by.ift?.at(-1)?.valor, s10 = by.spr10 ? Math.min(...by.spr10.slice(-3).map(t => Number(t.valor))) : null;
+  const m = (v, pct, seg) => Math.round(v * pct / 3.6 * seg);
+  if (k === 'hl') return vift ? `4 × 3 min a ${num(vift * .9)} km/h (90 % de su 30-15): ${m(vift, .9, 180)} m por repetición, pausa 3 min` : '4 × 3 min a RPE 8, pausa 3 min';
+  if (k === 'ic') return vift ? `1 serie de 6 min de 15 s / 15 s al 100 % de su 30-15: ${m(vift, 1, 15)} m en cada 15 s` : '1 serie de 6 min de 15 s / 15 s a RPE 8';
+  if (k === 'ic2') return vift ? `2 series de 6 min de 15 s / 15 s al 100 % de su 30-15: ${m(vift, 1, 15)} m en cada 15 s, pausa 3 min` : '2 series de 6 min de 15 s / 15 s, pausa 3 min';
+  if (k === 'rst') return s10 ? `2 bloques de 6 × 10 m, pausa 25 s. Cada sprint en ${num(s10 * 1.03, 2)} s o menos; corta el bloque si pasa de ${num(s10 * 1.08, 2)} s` : '2 bloques de 6 × 5 s, pausa 25 s, a máxima velocidad';
+  if (k === 'spr') return s10 ? `6 × 10 m, recuperación completa. Objetivo: ${num(s10 * 1.02, 2)} s o menos` : '6 × 10 m, recuperación completa';
+  return '';
+}
+function sugerir({ fecha, M, cs, by, plan }) {
+  const md = mdDe(fecha, M);
+  if (md === 'MD') return null;
+  let key = md;
+  if (md === 'SP') key = SEMANA_SIN_PARTIDO[(parseD(fecha).getDay() + 6) % 7];
+  const notas = [];
+  if (md === 'MD+1') {
+    const prev = M.filter(m => m < fecha).at(-1), cp = cs.find(c => c.fecha === prev && c.actividad === 'Partido');
+    if (cp && cp.minutos_jugados != null) key = cp.minutos_jugados >= 45 ? 'MD+1j' : 'MD+1c';
+    else { key = 'MD+1j'; notas.push('Si jugó menos de 45 minutos, cámbialo por compensación.'); }
+  }
+  if (md === 'MD+2') { const next = M.find(m => m > fecha); if (next && dias(fecha, next) <= 2) key = 'REC'; }
+  if (!PL[key]) key = md.startsWith('MD-') && +md.slice(3) >= 5 ? 'MD-5' : 'REC';
+  const sem = fecha <= addD(hoy(), 1) ? semaforo(cs, fecha) : { c: 'gris', r: [], mol: false };
+  let base = PL[key], rpe = base.rpe;
+  if (sem.c === 'rojo') { notas.unshift('En rojo: ' + sem.r.join('; ') + '. Pasa a recuperación.'); base = PL.ROJO; rpe = PL.ROJO.rpe; }
+  let items = base.it.map(x => ({ ...x, dosis: x.k ? dosisPersonal(x.k, by) : x.dosis }));
+  if (sem.c === 'amarillo' && base.tipo !== 'rec' && base.tipo !== 'des') {
+    const i = items.findIndex(x => x.int); if (i >= 0) items.splice(i, 1);
+    rpe = Math.max(0, rpe - 2);
+    notas.unshift('En amarillo: ' + sem.r.join('; ') + '. Haz una serie menos en cada ejercicio.');
+  }
+  if (sem.mol && items.some(x => x.int)) { items = items.filter(x => !x.int); notas.push('Con molestia o dolor no hay trabajo interválico.'); }
+  if (sem.c === 'verde' && sem.r.length > (sem.r[0]?.startsWith('Según') ? 1 : 0)) notas.push(sem.r.join('; ') + '.');
+  const ayer = addD(fecha, -1), pa = (plan || []).find(p => p.fecha === ayer && p.rpe_obj != null), ca = cs.find(c => c.fecha === ayer);
+  if (pa && ca && base.tipo !== 'des' && (!pa.created_at || !ca.created_at || pa.created_at < ca.created_at)) {
+    const d = ca.rpe - pa.rpe_obj;
+    if (d >= 2) { rpe = Math.max(0, rpe - 1); notas.push(`Ayer la sintió más dura de lo previsto (RPE ${ca.rpe} frente a ${pa.rpe_obj}): baja una serie del bloque principal.`); }
+    if (d <= -2) { rpe = Math.min(10, rpe + 1); notas.push(`Ayer la sintió más fácil de lo previsto (RPE ${ca.rpe} frente a ${pa.rpe_obj}): si se siente bien, suma una repetición al bloque principal.`); }
+  }
+  if (sem.c === 'gris' && fecha > hoy() && base.tipo !== 'des') notas.push('Se revisa con su control de ese día.');
+  return { fecha, md: md === 'SP' ? null : md, titulo: base.t, tipo: base.tipo, rpe_obj: rpe, items: items.map(({ nombre, dosis }) => ({ nombre, dosis })), nota: notas.join(' ') || null, color: sem.c };
+}
+async function contextoJugador(jid, desde, hasta) {
+  const [{ data: pl }, { data: cs }, { data: ts }, { data: ej }] = await Promise.all([
+    sb.from('au21_plan').select('*').eq('jugador', jid).gte('fecha', addD(desde, -10)).lte('fecha', addD(hasta, 10)),
+    sb.from('au21_controles').select('*').eq('jugador', jid).gte('fecha', addD(hoy(), -35)).order('fecha', { ascending: false }),
+    sb.from('au21_tests').select('*').eq('jugador', jid),
+    sb.from('au21_ejercicios').select('id,nombre')
+  ]);
+  const M = [...new Set((pl || []).filter(p => p.tipo === 'par').map(p => p.fecha))].sort();
+  const idDe = {}; (ej || []).forEach(e => { idDe[e.nombre] = e.id; });
+  return { plan: pl || [], cs: cs || [], by: progresoTests(ts), M, idDe };
+}
+const conIds = (items, idDe) => items.map(x => idDe[x.nombre] ? { id: idDe[x.nombre], ...x } : x);
+
 /* ======================= ENTRENADOR ======================= */
 async function datosEquipo() {
   const d28 = addD(hoy(), -27);
-  const [pf, ct, vd, ms] = await Promise.all([
+  const [pf, ct, vd, ms, pq, tq] = await Promise.all([
     sb.from('au21_perfiles').select('*').eq('rol', 'jugador').order('codigo'),
     sb.from('au21_controles').select('*').gte('fecha', d28).order('fecha', { ascending: false }),
     sb.from('au21_videos').select('id,jugador,revisado').eq('revisado', false),
-    sb.from('au21_mensajes').select('id,jugador,autor,leido').eq('leido', false)
+    sb.from('au21_mensajes').select('id,jugador,autor,leido').eq('leido', false),
+    sb.from('au21_plan').select('*').gte('fecha', addD(hoy(), -10)).lte('fecha', addD(hoy(), 10)),
+    sb.from('au21_tests').select('*')
   ]);
+
   const jug = (pf.data || []).filter(p => p.activo);
   const res = jug.map(p => {
     const cs = (ct.data || []).filter(c => c.jugador === p.id);
@@ -595,20 +718,36 @@ async function datosEquipo() {
     if (ult && ult.dolor >= 4 && ult.fecha >= addD(hoy(), -1)) al.push(['bad', `Dolor muscular ${ult.dolor} de 5`]);
     if (acwr != null && acwr > 1.3) al.push(['bad', `Carga alta: ${num(acwr, 2)} aguda frente a crónica`]);
     if (nuc != null && nuc < 45) al.push(['mid', `Núcleo bajo: ${nuc}`]);
-    return { p, ult, ag, acwr, nuc, al, cs, vids: (vd.data || []).filter(v => v.jugador === p.id).length, sinLeer: (ms.data || []).filter(m => m.jugador === p.id && m.autor === p.id).length };
+    const pl = (pq.data || []).filter(x => x.jugador === p.id), M = [...new Set(pl.filter(x => x.tipo === 'par').map(x => x.fecha))].sort();
+    const sem = semaforo(cs), md = mdDe(hoy(), M), plHoy = pl.filter(x => x.fecha === hoy() && x.tipo !== 'par');
+    const sug = md === 'MD' ? null : sugerir({ fecha: hoy(), M, cs, by: progresoTests((tq.data || []).filter(t => t.jugador === p.id)), plan: pl });
+    let ajuste = null;
+    if (sug && !plHoy.length) ajuste = { tipo: 'nuevo', sug };
+    else if (sug && plHoy.length && (sem.c === 'amarillo' || sem.c === 'rojo') && !/^En (rojo|amarillo)/.test(plHoy[0].nota || '')) ajuste = { tipo: 'cambio', sug, id: plHoy[0].id, antes: plHoy[0].titulo };
+    return { p, ult, ag, acwr, nuc, al, cs, sem, md, ajuste, vids: (vd.data || []).filter(v => v.jugador === p.id).length, sinLeer: (ms.data || []).filter(m => m.jugador === p.id && m.autor === p.id).length };
   });
   return { res, vids: (vd.data || []).length, todos: pf.data || [] };
 }
 async function eVest() {
   renderFn = eVest;
   const { res, vids } = await datosEquipo();
+  setTimeout(() => { const mn = $('#main'); if (mn) mn.onclick = async e => {
+    const b = e.target.closest('[data-aj]'); if (!b) return;
+    const r = res.find(x => x.p.id === b.dataset.aj), a = r.ajuste, { data: ej } = await sb.from('au21_ejercicios').select('id,nombre');
+    const idDe = {}; (ej || []).forEach(x => { idDe[x.nombre] = x.id; });
+    const row = { titulo: a.sug.titulo, tipo: a.sug.tipo, md: a.sug.md, rpe_obj: a.sug.rpe_obj, items: conIds(a.sug.items, idDe), nota: a.sug.nota, origen: 'sugerido' };
+    const { error } = a.tipo === 'cambio' ? await sb.from('au21_plan').update({ ...row, hechos: [] }).eq('id', a.id) : await sb.from('au21_plan').insert({ ...row, jugador: r.p.id, fecha: hoy() });
+    if (error) return toast('No se pudo guardar la sesión', false);
+    eVest();
+  }; });
   const hoyN = res.filter(r => r.ult && r.ult.fecha === hoy()).length, alN = res.reduce((s, r) => s + r.al.length, 0);
   draw(`<div class="hi"><h2>Vestuario</h2><a class="ghost sm" href="#nuevo">+ Jugador</a></div>
   <div class="kpis"><div class="kpi"><small>Jugadores</small><b>${res.length}</b></div><div class="kpi"><small>Controles hoy</small><b>${hoyN} de ${res.length}</b></div><div class="kpi"><small>Videos por revisar</small><b style="color:var(--cone)">${vids}</b></div><div class="kpi"><small>Alertas</small><b style="color:${alN ? 'var(--bad)' : 'var(--ok)'}">${alN}</b></div></div>
-  <div class="ent-grid">${res.length ? res.map(r => `<a class="pl" href="#jug/${r.p.id}"><span class="av" style="border-color:${col(r.nuc)}">${esc((r.p.nombre || '?')[0])}</span><span><b>${esc(r.p.nombre)}</b><small>${esc(r.p.codigo || '')}${r.p.posicion ? ' · ' + esc(r.p.posicion) : ''}${r.p.ficha_completa ? '' : ' · ficha pendiente'}</small></span>
+  <div class="ent-grid">${res.length ? res.map(r => `<a class="pl" href="#jug/${r.p.id}"><span class="av" style="border-color:${SCOL[r.sem.c]};color:${SCOL[r.sem.c]}">${esc((r.p.nombre || '?')[0])}</span><span><b>${esc(r.p.nombre)}</b><small>${esc(r.p.codigo || '')}${r.p.posicion ? ' · ' + esc(r.p.posicion) : ''}${r.p.ficha_completa ? '' : ' · ficha pendiente'}</small><small style="color:${SCOL[r.sem.c]}">Hoy ${r.md === 'SP' ? 'sin partido cerca' : esc(r.md)} · ${r.sem.c === 'gris' ? 'sin control' : r.sem.c}</small></span>
     <span class="hide"><small>Núcleo ${r.nuc ?? '–'} · carga ${r.acwr != null ? num(r.acwr, 2) : '–'}</small><span class="meter"><i style="width:${r.nuc || 0}%;background:${col(r.nuc)}"></i></span></span>
     <span class="pill" style="background:${r.al.length ? '#ff5a5f22' : '#4fd18b22'};color:${r.al.length ? 'var(--bad)' : 'var(--ok)'}">${r.al.length ? 'Revisar' : 'Bien'}</span></a>`).join('')
   : '<div class="empty">Aún no tienes jugadores. Toca + Jugador para dar de alta al primero.</div>'}</div>
+  ${res.some(r => r.ajuste) ? `<div class="card"><h3>Sesiones sugeridas para hoy</h3><p>Según el día de partido y el semáforo de cada uno. Nada le llega al jugador hasta que lo apruebes.</p>${res.filter(r => r.ajuste).map(r => `<div class="alert"><span class="dot" style="background:${SCOL[r.sem.c]}"></span><span style="flex:1"><b>${esc(r.p.nombre)}</b> · ${esc(r.md === 'SP' ? 'sin partido cerca' : r.md)}<br>${r.ajuste.tipo === 'cambio' ? `Cambiar "${esc(r.ajuste.antes)}" por ` : ''}${esc(r.ajuste.sug.titulo)}, RPE objetivo ${r.ajuste.sug.rpe_obj}${r.ajuste.sug.nota ? `<br><small class="muted">${esc(r.ajuste.sug.nota)}</small>` : ''}</span><button class="ghost sm" data-aj="${r.p.id}">Aprobar</button></div>`).join('')}</div>` : ''}
   ${alN ? `<div class="card"><h3>Lo que pide tu atención</h3>${res.flatMap(r => r.al.map(([c, t]) => `<div class="alert"><span class="dot" style="background:var(--${c})"></span><span><b>${esc(r.p.nombre)}</b><br>${esc(t)}</span></div>`)).join('')}</div>` : ''}`);
 }
 
@@ -660,9 +799,10 @@ async function ePlan(id) {
   if (!EPW) EPW = lunes(hoy());
   if (!EPD) EPD = hoy();
   if (EPD < EPW || EPD > addD(EPW, 6)) EPD = EPW;
-  const [{ data: pl }, { data: tp }] = await Promise.all([
+  const [{ data: pl }, { data: tp }, ctx] = await Promise.all([
     sb.from('au21_plan').select('*').eq('jugador', jid).gte('fecha', EPW).lte('fecha', addD(EPW, 6)).order('created_at'),
-    sb.from('au21_plantillas').select('*').order('created_at')
+    sb.from('au21_plantillas').select('*').order('created_at'),
+    contextoJugador(jid, EPW, addD(EPW, 6))
   ]);
   const TC = { fue: '#ff6a1f', cam: '#4fd18b', vel: '#f2c94c', rec: '#9fb8aa', par: '#eaf3ec', des: '#6f8a7c' };
   const week = [...Array(7)].map((_, i) => addD(EPW, i));
@@ -670,8 +810,9 @@ async function ePlan(id) {
   draw(`<div class="hi"><h2>Plan semanal</h2><span class="id">${fCorta(EPW)} al ${fCorta(addD(EPW, 6))}</span></div>
   <label class="f" style="margin-top:0"><span>Jugador</span><select class="t" id="pJ">${js.map(j => `<option value="${j.id}" ${j.id === jid ? 'selected' : ''}>${esc(j.nombre)}</option>`).join('')}</select></label>
   <div class="wrapb"><button class="ghost sm" data-w="-7">← Semana anterior</button><button class="ghost sm" data-w="0">Esta semana</button><button class="ghost sm" data-w="7">Siguiente →</button></div>
-  <div class="pgrid">${week.map(d => `<div class="day" role="button" tabindex="0" data-day="${d}" aria-pressed="${d === EPD}"><b>${fCorta(d)}</b>${(pl || []).filter(s => s.fecha === d).map(s => `<span class="ses" style="background:${TC[s.tipo]}22;border-left:3px solid ${TC[s.tipo]}"><span>${esc(s.titulo)}<br><small class="muted">${(s.hechos || []).length}/${(s.items || []).length}</small></span><button data-del="${s.id}" aria-label="Quitar ${esc(s.titulo)}">×</button></span>`).join('')}</div>`).join('')}</div>
-  <p class="muted">Toca un día y luego una plantilla para asignarla. Día elegido: <b style="color:var(--chalk)">${fCorta(EPD)}</b>. Sesiones completas hasta hoy: ${hechN} de ${hech.length}.</p>
+  <div class="pgrid">${week.map(d => `<div class="day" role="button" tabindex="0" data-day="${d}" aria-pressed="${d === EPD}"><b>${fCorta(d)}${mdDe(d, ctx.M) !== 'SP' ? ` <span style="color:var(--cone)">${mdDe(d, ctx.M)}</span>` : ''}</b>${d <= hoy() && d >= addD(hoy(), -1) ? (() => { const sm = semaforo(ctx.cs, d); return `<small style="color:${SCOL[sm.c]}">${sm.c === 'gris' ? 'sin control' : sm.c}</small>`; })() : ''}${(pl || []).filter(s => s.fecha === d).map(s => `<span class="ses" style="background:${TC[s.tipo]}22;border-left:3px solid ${TC[s.tipo]}"><span>${esc(s.titulo)}<br><small class="muted">${(s.hechos || []).length}/${(s.items || []).length}</small></span><button data-del="${s.id}" aria-label="Quitar ${esc(s.titulo)}">×</button></span>`).join('')}</div>`).join('')}</div>
+  <p class="muted">Marca los partidos y toca Sugerir semana: la app arma cada día según su día de partido, su semáforo y sus tests. También puedes tocar un día y asignar una plantilla. Día elegido: <b style="color:var(--chalk)">${fCorta(EPD)}</b>. Sesiones completas hasta hoy: ${hechN} de ${hech.length}.</p>
+  <div class="wrapb"><button class="ghost sm on" data-sug="1">Sugerir semana con sus datos</button><button class="ghost sm" data-par="1">Marcar partido este día</button></div>
   <div class="wrapb">${(tp || []).map(t => `<button class="ghost sm" data-tpl="${t.id}">+ ${esc(t.titulo)}</button>`).join('')}<button class="ghost sm" data-tpl="copiar">Copiar a la semana siguiente</button></div>
   <details class="card"><summary style="cursor:pointer;font-family:var(--d)">Crear una plantilla nueva</summary><form id="fTp"><label class="f"><span>Nombre</span><input class="t" id="tpN" required></label><label class="f"><span>Tipo</span><select class="t" id="tpT"><option value="fue">Fuerza</option><option value="vel">Velocidad</option><option value="cam">Campo</option><option value="rec">Recuperación</option><option value="par">Partido</option><option value="des">Descanso</option></select></label><p class="muted">Elige los ejercicios de tu biblioteca en orden:</p><div id="tpE" class="wrapb"></div><button class="cta">Guardar plantilla<span>→</span></button></form></details>`);
   const { data: ej } = await sb.from('au21_ejercicios').select('id,nombre,dosis,categoria').order('categoria').order('nombre');
@@ -681,7 +822,29 @@ async function ePlan(id) {
   $('#main').onclick = async e => {
     const w = e.target.closest('[data-w]'); if (w) { EPW = +w.dataset.w === 0 ? lunes(hoy()) : addD(EPW, +w.dataset.w); EPD = EPW; return ePlan(jid); }
     const dl = e.target.closest('[data-del]'); if (dl) { await sb.from('au21_plan').delete().eq('id', dl.dataset.del); return ePlan(jid); }
-    const dy = e.target.closest('[data-day]'); if (dy) { EPD = dy.dataset.day; return ePlan(jid); }
+    const dy = e.target.closest('[data-day]'); if (dy && !e.target.closest('[data-del]')) { EPD = dy.dataset.day; return ePlan(jid); }
+    if (e.target.closest('[data-par]')) {
+      const { error } = await sb.from('au21_plan').insert({ jugador: jid, fecha: EPD, titulo: 'Partido', tipo: 'par', md: 'MD', items: [] });
+      if (error) return toast('No se pudo marcar el partido', false);
+      return ePlan(jid);
+    }
+    if (e.target.closest('[data-sug]')) {
+      const desde = EPW > hoy() ? EPW : hoy(), ocup = new Set((pl || []).map(s => s.fecha));
+      const sg = [...Array(7)].map((_, i) => addD(EPW, i)).filter(d => d >= desde && !ocup.has(d)).map(d => sugerir({ fecha: d, M: ctx.M, cs: ctx.cs, by: ctx.by, plan: ctx.plan })).filter(Boolean);
+      if (!sg.length) return toast('No hay días libres por sugerir en esta semana. Quita una sesión o pasa a la semana siguiente.', false);
+      const sinPartido = !ctx.M.some(m => m >= EPW && m <= addD(EPW, 9));
+      const bx = modal(`<h3>Semana sugerida</h3><p class="muted">${sinPartido ? 'No hay partido marcado cerca, así que uso la semana sin partido. Si tiene partido, márcalo primero en su día. ' : ''}Desmarca lo que no quieras y aprueba el resto.</p>
+        ${sg.map((x, i) => `<label class="chk" style="align-items:flex-start;border-top:1px solid var(--line);padding-top:10px"><input type="checkbox" data-si="${i}" checked><span><b style="font-family:var(--d)">${fCorta(x.fecha)}${x.md ? ' · ' + x.md : ''}</b> <span style="color:${SCOL[x.color]}">${x.color === 'gris' ? '' : x.color}</span><br>${esc(x.titulo)}, RPE objetivo ${x.rpe_obj}<br><small class="muted">${x.items.map(y => esc(y.nombre + (y.dosis ? ': ' + y.dosis : ''))).join(' · ') || 'Sin ejercicios'}</small>${x.nota ? `<br><small style="color:var(--mid)">${esc(x.nota)}</small>` : ''}</span></label>`).join('')}
+        <button class="cta" id="apr">Aprobar y enviar al jugador<span>→</span></button>`);
+      bx.querySelector('#apr').onclick = async () => {
+        const rows = sg.filter((x, i) => bx.querySelector(`[data-si="${i}"]`).checked).map(x => ({ jugador: jid, fecha: x.fecha, md: x.md, titulo: x.titulo, tipo: x.tipo, rpe_obj: x.rpe_obj, items: conIds(x.items, ctx.idDe), nota: x.nota, origen: 'sugerido' }));
+        if (!rows.length) { $('#modal').innerHTML = ''; return; }
+        const { error } = await sb.from('au21_plan').insert(rows);
+        if (error) return toast('No se pudo guardar la semana', false);
+        $('#modal').innerHTML = ''; ePlan(jid);
+      };
+      return;
+    }
     const ex = e.target.closest('[data-ej]'); if (ex) { const i = sel.indexOf(ex.dataset.ej); i < 0 ? sel.push(ex.dataset.ej) : sel.splice(i, 1); ex.classList.toggle('on', i < 0); ex.textContent = (i < 0 ? sel.length + '. ' : '') + ej.find(x => x.id === ex.dataset.ej).nombre; return; }
     const tb = e.target.closest('[data-tpl]'); if (!tb) return;
     if (tb.dataset.tpl === 'copiar') {
@@ -692,7 +855,7 @@ async function ePlan(id) {
       EPW = addD(EPW, 7); EPD = EPW; return ePlan(jid);
     }
     const t = tp.find(x => x.id === tb.dataset.tpl);
-    const { error } = await sb.from('au21_plan').insert({ jugador: jid, fecha: EPD, titulo: t.titulo, tipo: t.tipo, items: t.items });
+    const { error } = await sb.from('au21_plan').insert({ jugador: jid, fecha: EPD, titulo: t.titulo, tipo: t.tipo, items: t.items, md: mdDe(EPD, ctx.M) === 'SP' ? null : mdDe(EPD, ctx.M) });
     if (error) return toast('No se pudo asignar', false);
     ePlan(jid);
   };
