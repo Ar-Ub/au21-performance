@@ -7,6 +7,8 @@ const SB_KEY = 'sb_publishable_VDGCiVj1wU6S3af9n4LYmw_GXRU8oLI';
 const BUCKET = 'au21-videos';
 const MAX_BYTES = 49 * 1024 * 1024;
 
+let RECUP = /type=recovery/.test(location.hash);
+const ERR_ENLACE = /error_code=/.test(location.hash) ? (/expired/.test(location.hash) ? 'El enlace ya venció o ya se usó. Pide uno nuevo.' : 'El enlace no es válido. Pide uno nuevo.') : '';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -227,13 +229,58 @@ function vLogin(msg) {
   <form id="fLogin"><label class="f"><span>Correo</span><input class="t" id="lEmail" type="email" autocomplete="username" required></label>
   <label class="f"><span>Clave</span><input class="t" id="lPass" type="password" autocomplete="current-password" required></label>
   <button class="cta" id="lBtn">Entrar<span>→</span></button><p class="err" id="lErr">${esc(msg || '')}</p></form>
-  <p class="muted">¿Olvidaste tu clave? Pídele una nueva a tu entrenador.</p></div>`;
+  <p class="muted"><a href="#" id="lOlv" style="color:var(--cone,#ff6a1f)">¿Olvidaste tu clave?</a> Te mandamos un enlace a tu correo para poner una nueva. Si eres jugador, también puedes pedírsela a tu entrenador.</p></div>`;
+  $('#lOlv').onclick = e => { e.preventDefault(); vOlvido($('#lEmail').value.trim()); };
   const lb = $('#lBack'); if (lb) lb.onclick = () => { VER_LOGIN = false; vPortada(); };
   $('#fLogin').onsubmit = async e => {
     e.preventDefault(); const b = $('#lBtn'); b.disabled = true; $('#lErr').textContent = '';
     const { error } = await sb.auth.signInWithPassword({ email: $('#lEmail').value.trim(), password: $('#lPass').value });
     b.disabled = false;
     if (error) $('#lErr').textContent = /invalid/i.test(error.message) ? 'Correo o clave incorrectos.' : 'No se pudo entrar. Revisa tu conexión.';
+  };
+}
+const LOGO_SVG = '<svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="1.6"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="1.6"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>';
+function vOlvido(correo) {
+  renderFn = null;
+  APP.innerHTML = `<div class="login"><button class="ghost sm" id="oBack" style="display:flex;width:max-content;margin-bottom:22px">← Volver</button>${LOGO_SVG}
+  <h1 style="margin-top:14px">Clave nueva</h1><p class="muted">Escribe tu correo y te mandamos un enlace para poner una clave nueva.</p>
+  <form id="fOlv"><label class="f"><span>Correo</span><input class="t" id="oEmail" type="email" autocomplete="username" required value="${esc(correo || '')}"></label>
+  <button class="cta" id="oBtn">Enviar enlace<span>→</span></button><p class="err" id="oErr"></p><p class="muted" id="oOk"></p></form></div>`;
+  $('#oBack').onclick = () => { VER_LOGIN = true; vLogin(); };
+  $('#fOlv').onsubmit = async e => {
+    e.preventDefault(); const b = $('#oBtn'); b.disabled = true; $('#oErr').textContent = ''; $('#oOk').textContent = '';
+    const { error } = await sb.auth.resetPasswordForEmail($('#oEmail').value.trim(), { redirectTo: location.origin + location.pathname });
+    b.disabled = false;
+    if (!error) { $('#oOk').textContent = 'Listo. Si ese correo tiene cuenta, te llega un enlace en unos minutos. Revisa también la carpeta de spam. Abre el enlace en este mismo equipo.'; return; }
+    const m = error.message || '';
+    $('#oErr').textContent = /rate|seconds|too many/i.test(m) ? 'Ya se pidió un enlace hace poco. Espera unos minutos y vuelve a intentar.'
+      : /not authorized|authorized/i.test(m) ? 'Este correo no puede recibir el enlace. Si eres jugador, pídele una clave nueva a tu entrenador.'
+      : 'No se pudo enviar el enlace. Revisa tu conexión y vuelve a intentar.';
+  };
+}
+function vNuevaClave() {
+  renderFn = null;
+  APP.innerHTML = `<div class="login">${LOGO_SVG}
+  <h1 style="margin-top:14px">Pon tu clave nueva</h1><p class="muted">Mínimo 8 caracteres. Con esta clave entras desde ahora.</p>
+  <form id="fNc"><input type="email" autocomplete="username" value="${esc((S.user && S.user.email) || '')}" hidden>
+  <label class="f"><span>Clave nueva</span><input class="t" id="nc1" type="password" autocomplete="new-password" minlength="8" required></label>
+  <label class="f"><span>Repite la clave</span><input class="t" id="nc2" type="password" autocomplete="new-password" minlength="8" required></label>
+  <button class="cta" id="ncBtn">Guardar clave<span>→</span></button><p class="err" id="ncErr"></p></form></div>`;
+  $('#fNc').onsubmit = async e => {
+    e.preventDefault(); const c1 = $('#nc1').value, c2 = $('#nc2').value;
+    if (c1.length < 8) return $('#ncErr').textContent = 'La clave necesita al menos 8 caracteres.';
+    if (c1 !== c2) return $('#ncErr').textContent = 'Las dos claves no coinciden.';
+    const b = $('#ncBtn'); b.disabled = true; $('#ncErr').textContent = '';
+    const { error } = await sb.auth.updateUser({ password: c1 });
+    b.disabled = false;
+    if (error) { $('#ncErr').textContent = /different|same/i.test(error.message || '') ? 'Esa es tu clave actual. Elige otra.' : /weak|short/i.test(error.message || '') ? 'Esa clave es muy débil. Prueba con otra más larga.' : 'No se pudo guardar. Pide un enlace nuevo y vuelve a intentar.'; return; }
+    RECUP = false;
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    try {
+      S.perfil = await cargarPerfil();
+      if (!S.perfil || !S.perfil.activo) { await sb.auth.signOut(); return vLogin('Clave guardada, pero esta cuenta no está activa en AU21 Performance.'); }
+      route();
+    } catch (e) { vLogin('Clave guardada. Entra con tu correo y la clave nueva.'); }
   };
 }
 async function cargarPerfil() {
@@ -243,6 +290,7 @@ async function cargarPerfil() {
 }
 sb.auth.onAuthStateChange(async (ev, session) => {
   if (!session) { S.user = null; S.perfil = null; VER_LOGIN = false; try { history.replaceState(null, '', location.pathname); } catch (e) {} return vLogin(); }
+  if (ev === 'PASSWORD_RECOVERY' || RECUP) { RECUP = true; S.user = session.user; S.perfil = null; return vNuevaClave(); }
   if (S.user && S.user.id === session.user.id && S.perfil) return;
   S.user = session.user;
   try {
@@ -1081,5 +1129,5 @@ async function eTarjeta(id) {
 
 /* ---------- arranque ---------- */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-sb.auth.getSession().then(({ data }) => { if (!data.session) vLogin(); });
+sb.auth.getSession().then(({ data }) => { if (!data.session) { if (ERR_ENLACE) { VER_LOGIN = true; try { history.replaceState(null, '', location.pathname); } catch (e) {} } vLogin(ERR_ENLACE || undefined); } });
 }
