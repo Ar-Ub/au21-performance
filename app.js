@@ -323,7 +323,7 @@ function vNuevaClave() {
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
     try {
       S.perfil = await cargarPerfil();
-      if (!S.perfil || !S.perfil.activo) { await sb.auth.signOut(); return vLogin('Clave guardada, pero esta cuenta no está activa en AU21 Performance.'); }
+      if (!S.perfil || !S.perfil.activo) return salirCon('Clave guardada, pero esta cuenta no está activa en AU21 Performance.');
       route();
     } catch (e) { vLogin('Clave guardada. Entra con tu correo y la clave nueva.'); }
   };
@@ -333,8 +333,12 @@ async function cargarPerfil() {
   if (error) throw error;
   return data;
 }
-sb.auth.onAuthStateChange(async (ev, session) => {
-  if (!session) { S.user = null; S.perfil = null; VER_LOGIN = false; try { history.replaceState(null, '', location.pathname); } catch (e) {} return vLogin(); }
+// No llamar a Supabase dentro del callback: supabase-js retiene un candado y se queda colgado (pasa al renovar la sesión).
+sb.auth.onAuthStateChange((ev, session) => { setTimeout(() => alCambiarSesion(ev, session), 0); });
+let MSG_SALIDA = '';
+async function salirCon(msg) { MSG_SALIDA = msg; await sb.auth.signOut(); vLogin(msg); }
+async function alCambiarSesion(ev, session) {
+  if (!session) { S.user = null; S.perfil = null; const m = MSG_SALIDA; MSG_SALIDA = ''; VER_LOGIN = !!m; try { history.replaceState(null, '', location.pathname); } catch (e) {} return vLogin(m || undefined); }
   if (ev === 'PASSWORD_RECOVERY' || RECUP) { RECUP = true; S.user = session.user; S.perfil = null; return vNuevaClave(); }
   if (S.user && S.user.id === session.user.id && S.perfil) return;
   S.user = session.user;
@@ -343,14 +347,14 @@ sb.auth.onAuthStateChange(async (ev, session) => {
     if (!S.perfil) {
       const u = await unirseSiHayInvitacion();
       if (u === 'ok') S.perfil = await cargarPerfil();
-      else if (u === 'invalida') { await sb.auth.signOut(); return vLogin('Tu enlace de invitación ya no sirve. Pídele uno nuevo a tu entrenador.'); }
+      else if (u === 'invalida') return salirCon('Tu enlace de invitación ya no sirve. Pídele uno nuevo a tu entrenador.');
       else if (u === 'error') throw new Error('unirse');
     }
-    if (!S.perfil || !S.perfil.activo) { await sb.auth.signOut(); return vLogin('Esta cuenta no está activa en AU21 Performance. Pídele a tu entrenador tu enlace de invitación.'); }
+    if (!S.perfil || !S.perfil.activo) return salirCon('Esta cuenta no está activa en AU21 Performance. Pídele a tu entrenador tu enlace de invitación.');
     if (location.search) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
     route();
   } catch (e) { vLogin('No se pudo cargar tu perfil. Revisa tu conexión.'); }
-});
+}
 
 /* ---------- ficha (primer ingreso del jugador) ---------- */
 function pFicha() {
@@ -1196,5 +1200,6 @@ async function eTarjeta(id) {
 
 /* ---------- arranque ---------- */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+setTimeout(() => { if (/Cargando/.test(APP.textContent) && !S.perfil) { APP.innerHTML = '<div class="login"><h1>AU21 Performance</h1><p class="muted">Está tardando más de lo normal. Revisa tu conexión.</p><button class="cta" onclick="location.reload()">Recargar<span>→</span></button></div>'; } }, 12000);
 sb.auth.getSession().then(({ data }) => { if (!data.session) { if (ERR_ENLACE) { VER_LOGIN = true; try { history.replaceState(null, '', location.pathname); } catch (e) {} } vLogin(ERR_ENLACE || undefined); } });
 }
