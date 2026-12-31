@@ -8,6 +8,7 @@ const BUCKET = 'au21-videos';
 const MAX_BYTES = 49 * 1024 * 1024;
 
 let RECUP = /type=recovery/.test(location.hash);
+const INV = (() => { try { const q = new URLSearchParams(location.search).get('inv'); if (q && /^[a-f0-9]{8,40}$/.test(q)) { localStorage.setItem('au21_inv', q); return q; } return localStorage.getItem('au21_inv') || ''; } catch (e) { return ''; } })();
 const ERR_ENLACE = /error_code=/.test(location.hash) ? (/expired/.test(location.hash) ? 'El enlace ya venció o ya se usó. Pide uno nuevo.' : 'El enlace no es válido. Pide uno nuevo.') : '';
 const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 const $ = (s, r = document) => r.querySelector(s);
@@ -215,21 +216,23 @@ function vPortada() {
       <div><b>Entrena con tu plan</b><span>Cada día sabes qué toca, según tus datos y el día de partido.</span></div>
       <div><b>Mira tu progreso</b><span>Tu Núcleo diario, tus marcas y el chat con tu entrenador en un solo lugar.</span></div>
     </div>
-    <button class="cta" id="pEntrar">Entrar<span>→</span></button>
-    <p class="muted" style="text-align:center">¿Quieres sumarte al programa? Pídele tu cuenta a tu entrenador.</p>
+    ${INV ? `<button class="cta" id="pCrear">Crear mi cuenta<span>→</span></button><button class="ghost" id="pEntrar" style="width:100%;margin-top:10px">Ya tengo cuenta, entrar</button>`
+      : `<button class="cta" id="pEntrar">Entrar<span>→</span></button><p class="muted" style="text-align:center">¿Quieres sumarte al programa? Pídele a tu entrenador tu enlace de invitación.</p>`}
   </div></section>`;
   $('#pEntrar').onclick = () => { VER_LOGIN = true; vLogin(); };
+  const pc = $('#pCrear'); if (pc) pc.onclick = () => vRegistro();
 }
 function vLogin(msg) {
   renderFn = null;
   const standalone = window.matchMedia && matchMedia('(display-mode: standalone)').matches;
   if (!VER_LOGIN && !msg && !standalone) return vPortada();
   APP.innerHTML = `<div class="login">${standalone ? '' : '<button class="ghost sm" id="lBack" style="display:flex;width:max-content;margin-bottom:22px">← Volver</button>'}<svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="1.6"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="1.6"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>
-  <h1 style="margin-top:14px">AU21 Performance</h1><p class="muted">Entra con el correo y la clave que te dio tu entrenador.</p>
+  <h1 style="margin-top:14px">AU21 Performance</h1><p class="muted">Entra con tu correo y tu clave.</p>
   <form id="fLogin"><label class="f"><span>Correo</span><input class="t" id="lEmail" type="email" autocomplete="username" required></label>
   <label class="f"><span>Clave</span><input class="t" id="lPass" type="password" autocomplete="current-password" required></label>
   <button class="cta" id="lBtn">Entrar<span>→</span></button><p class="err" id="lErr">${esc(msg || '')}</p></form>
-  <p class="muted"><a href="#" id="lOlv" style="color:var(--cone,#ff6a1f)">¿Olvidaste tu clave?</a> Te mandamos un enlace a tu correo para poner una nueva. Si eres jugador, también puedes pedírsela a tu entrenador.</p></div>`;
+  <p class="muted"><a href="#" id="lOlv" style="color:var(--cone,#ff6a1f)">¿Olvidaste tu clave?</a> Te mandamos un enlace a tu correo para poner una nueva. </p>${INV ? '<p class="muted">¿Aún no tienes cuenta? <a href="#" id="lReg" style="color:var(--cone)">Créala aquí</a>.</p>' : '<p class="muted">¿Aún no tienes cuenta? Pídele a tu entrenador tu enlace de invitación.</p>'}</div>`;
+  const lr = $('#lReg'); if (lr) lr.onclick = e => { e.preventDefault(); vRegistro(); };
   $('#lOlv').onclick = e => { e.preventDefault(); vOlvido($('#lEmail').value.trim()); };
   const lb = $('#lBack'); if (lb) lb.onclick = () => { VER_LOGIN = false; vPortada(); };
   $('#fLogin').onsubmit = async e => {
@@ -240,6 +243,48 @@ function vLogin(msg) {
   };
 }
 const LOGO_SVG = '<svg width="56" height="56" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="#eaf3ec" stroke-width="1.6"/><path d="M13 2v22" stroke="#eaf3ec" stroke-width="1.6"/><circle cx="13" cy="13" r="4" fill="#ff6a1f"/></svg>';
+function vRegistro() {
+  renderFn = null;
+  APP.innerHTML = `<div class="login"><button class="ghost sm" id="rBack" style="display:flex;width:max-content;margin-bottom:22px">← Volver</button>${LOGO_SVG}
+  <h1 style="margin-top:14px">Crea tu cuenta</h1><p class="muted">Usa tu propio correo. Te llega un mensaje para confirmarlo y después llenas tu ficha.</p>
+  <form id="fReg"><label class="f"><span>Nombre y apellido</span><input class="t" id="rNom" autocomplete="name" required maxlength="80"></label>
+  <label class="f"><span>Correo</span><input class="t" id="rEmail" type="email" autocomplete="email" required></label>
+  <label class="f"><span>Clave (mínimo 8 caracteres)</span><input class="t" id="r1" type="password" autocomplete="new-password" minlength="8" required></label>
+  <label class="f"><span>Repite la clave</span><input class="t" id="r2" type="password" autocomplete="new-password" minlength="8" required></label>
+  <button class="cta" id="rBtn">Crear cuenta<span>→</span></button><p class="err" id="rErr"></p></form></div>`;
+  $('#rBack').onclick = () => vPortada();
+  $('#fReg').onsubmit = async e => {
+    e.preventDefault(); const nom = $('#rNom').value.trim(), mail = $('#rEmail').value.trim(), c1 = $('#r1').value, c2 = $('#r2').value;
+    if (c1.length < 8) return $('#rErr').textContent = 'La clave necesita al menos 8 caracteres.';
+    if (c1 !== c2) return $('#rErr').textContent = 'Las dos claves no coinciden.';
+    const b = $('#rBtn'); b.disabled = true; $('#rErr').textContent = '';
+    const { data, error } = await sb.auth.signUp({ email: mail, password: c1, options: { emailRedirectTo: location.origin + location.pathname, data: { nombre: nom, au21_inv: INV } } });
+    b.disabled = false;
+    if (error) {
+      const m = error.message || '';
+      $('#rErr').textContent = /already|registered|exists/i.test(m) ? 'Ese correo ya tiene cuenta. Entra con tu clave o pide una nueva.'
+        : /rate|seconds|too many/i.test(m) ? 'Hubo muchos intentos seguidos. Espera unos minutos y vuelve a intentar.'
+        : /weak|short|password/i.test(m) ? 'Esa clave es muy débil. Prueba con otra más larga.'
+        : /email/i.test(m) ? 'No se pudo enviar el correo de confirmación. Revisa el correo o avísale a tu entrenador.'
+        : 'No se pudo crear la cuenta. Revisa tu conexión y vuelve a intentar.';
+      return;
+    }
+    if (data && data.session) return; // sin confirmación: entra directo
+    APP.innerHTML = `<div class="login">${LOGO_SVG}<h1 style="margin-top:14px">Revisa tu correo</h1>
+    <p class="muted">Te mandamos un enlace a <b>${esc(mail)}</b> para confirmar tu cuenta. Ábrelo y entras directo a llenar tu ficha. Si no lo ves, revisa la carpeta de spam.</p>
+    <button class="ghost" id="rOk" style="width:100%;margin-top:10px">Ya lo confirmé, entrar</button></div>`;
+    $('#rOk').onclick = () => { VER_LOGIN = true; vLogin(); };
+  };
+}
+async function unirseSiHayInvitacion() {
+  const md = (S.user && S.user.user_metadata) || {};
+  const inv = md.au21_inv || INV, nom = md.nombre || '';
+  if (!inv) return 'sin';
+  const { error } = await sb.rpc('au21_unirse', { p_codigo: inv, p_nombre: nom || (S.user.email || '').split('@')[0] });
+  if (error) return /invitacion_invalida/.test(error.message || '') ? 'invalida' : 'error';
+  try { localStorage.removeItem('au21_inv'); } catch (e) {}
+  return 'ok';
+}
 function vOlvido(correo) {
   renderFn = null;
   APP.innerHTML = `<div class="login"><button class="ghost sm" id="oBack" style="display:flex;width:max-content;margin-bottom:22px">← Volver</button>${LOGO_SVG}
@@ -295,7 +340,14 @@ sb.auth.onAuthStateChange(async (ev, session) => {
   S.user = session.user;
   try {
     S.perfil = await cargarPerfil();
-    if (!S.perfil || !S.perfil.activo) { await sb.auth.signOut(); return vLogin('Esta cuenta no está activa en AU21 Performance. Habla con tu entrenador.'); }
+    if (!S.perfil) {
+      const u = await unirseSiHayInvitacion();
+      if (u === 'ok') S.perfil = await cargarPerfil();
+      else if (u === 'invalida') { await sb.auth.signOut(); return vLogin('Tu enlace de invitación ya no sirve. Pídele uno nuevo a tu entrenador.'); }
+      else if (u === 'error') throw new Error('unirse');
+    }
+    if (!S.perfil || !S.perfil.activo) { await sb.auth.signOut(); return vLogin('Esta cuenta no está activa en AU21 Performance. Pídele a tu entrenador tu enlace de invitación.'); }
+    if (location.search) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
     route();
   } catch (e) { vLogin('No se pudo cargar tu perfil. Revisa tu conexión.'); }
 });
@@ -1032,14 +1084,29 @@ async function eChatJ(id) {
   if (nl.length) sb.from('au21_mensajes').update({ leido: true }).in('id', nl).then(() => {});
 }
 
-function eMas() {
+async function eMas() {
   renderFn = null;
+  const { data: invs } = await sb.from('au21_invitaciones').select('*').eq('activa', true).order('created_at', { ascending: false }).limit(1);
+  const inv = invs && invs[0];
+  const link = inv ? location.origin + location.pathname + '?inv=' + inv.codigo : '';
+  const msj = inv ? `Hola, te invito a AU21 Performance, mi programa de preparación física a distancia.\nCrea tu cuenta aquí con tu correo: ${link}\nTe llega un correo para confirmarla y luego llenas tu ficha.` : '';
   draw(`<div class="hi"><h2>Más</h2></div>
+  <div class="card"><h3>Invitar jugadores</h3>${inv ? `<p class="muted">Manda este mensaje por WhatsApp. Cada jugador crea su cuenta con su correo y su clave. ${inv.usos ? `Ya se unieron ${inv.usos} con este enlace.` : 'Nadie se ha unido todavía con este enlace.'}</p><div class="copybox">${esc(msj)}</div>
+  <button class="cta" id="iCopy">Copiar mensaje<span>→</span></button><button class="ghost sm" id="iNuevo" style="margin-top:10px">Cambiar enlace (el anterior deja de servir)</button>`
+  : `<p class="muted">Crea tu enlace de invitación. Cada jugador lo abre y crea su cuenta con su correo.</p><button class="cta" id="iNuevo">Crear enlace<span>→</span></button>`}</div>
   <a class="cta alt" href="#biblio">Biblioteca de ejercicios<span>→</span></a>
-  <a class="cta alt" href="#nuevo">Dar de alta un jugador<span>→</span></a>
+  <a class="cta alt" href="#nuevo">Crearle yo la cuenta a un jugador<span>→</span></a>
   <a class="cta alt" href="#reloj">Reloj de entrenamiento<span>→</span></a>
   <a class="cta alt" href="#tarjeta">Tarjeta de progreso<span>→</span></a>
   <a class="cta alt" href="#perfil">Mi cuenta<span>→</span></a>`);
+  const ic = $('#iCopy'); if (ic) ic.onclick = e => copiar(msj, e.currentTarget);
+  $('#iNuevo').onclick = async e => {
+    e.currentTarget.disabled = true;
+    if (inv) await sb.from('au21_invitaciones').update({ activa: false }).eq('activa', true);
+    const { error } = await sb.from('au21_invitaciones').insert({});
+    if (error) { toast('No se pudo crear el enlace', false); e.currentTarget.disabled = false; return; }
+    toast(inv ? 'Enlace nuevo listo' : 'Enlace listo'); eMas();
+  };
 }
 
 let BCAT = 'Todo';
